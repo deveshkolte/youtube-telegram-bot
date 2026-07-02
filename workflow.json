@@ -1,0 +1,305 @@
+{
+  "name": "YouTube Summary Bot",
+  "nodes": [
+    {
+      "parameters": {
+        "url": "=https://api.supadata.ai/v1/youtube/transcript?videoId={{ $json.videoId }}&text=true\n",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "name": "Fetch Transcript",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -1360,
+        784
+      ],
+      "id": "d350ca37-4223-448e-b392-f43f1909c599",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "cceU0jCDXkllTF3E",
+          "name": "Header Auth account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const response = $input.first().json;\nconst chatId = $('Extract Video ID1').first().json.chatId;\n\nif (response.content) {\n  let transcript = response.content;\n  if (transcript.length > 8000) {\n    transcript = transcript.substring(0, 8000);\n  }\n  return [{ json: { chatId, transcript, status: 'ok' } }];\n}\n\nconst reason = response.message || response.details || response.error || 'Unknown error fetching transcript';\nreturn [{ json: { chatId, transcript: '', status: 'error', reason } }];"
+      },
+      "name": "Process Transcript",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1168,
+        784
+      ],
+      "id": "d7998276-478f-46e5-b19c-273b123adf78"
+    },
+    {
+      "parameters": {
+        "updates": [
+          "message"
+        ],
+        "additionalFields": {}
+      },
+      "name": "Telegram Trigger1",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -1760,
+        784
+      ],
+      "id": "0fd97a63-c283-4d9e-8956-8c6c8b5efc49",
+      "webhookId": "yt-summary-bot-webhook",
+      "credentials": {
+        "telegramApi": {
+          "id": "3OEhHpZs4JC2EPAn",
+          "name": "Telegram account 3"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const message = $input.first().json.message;\nconst text = message.text || '';\nconst chatId = message.chat.id;\n\nconst match = text.match(/(?:youtube\\.com\\/watch\\?v=|youtu\\.be\\/|youtube\\.com\\/embed\\/)([a-zA-Z0-9_-]{11})/);\n\nif (!match) {\n  return [{ json: { videoId: null, chatId, error: 'No YouTube URL found in message' } }];\n}\n\nreturn [{ json: { videoId: match[1], chatId } }];"
+      },
+      "name": "Extract Video ID1",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1568,
+        784
+      ],
+      "id": "13bfb77c-ca97-4585-8de9-a437550b508b"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-status-ok",
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "ok",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "name": "Check Status1",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -960,
+        784
+      ],
+      "id": "580a1cc5-5808-41e2-bb62-4f358179c882"
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chatId }}",
+        "text": "=*Error:* {{ $json.reason }}",
+        "additionalFields": {
+          "parse_mode": "Markdown"
+        }
+      },
+      "name": "Send Error1",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        -768,
+        960
+      ],
+      "id": "2dcfde24-2e69-4017-b260-993954b9516a",
+      "webhookId": "send-error-webhook",
+      "credentials": {
+        "telegramApi": {
+          "id": "pF9X039NY3PMSKqx",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Extract Video ID1').first().json.chatId }}",
+        "text": "={{ $json.text }}",
+        "additionalFields": {
+          "parse_mode": "Markdown"
+        }
+      },
+      "name": "Send Summary1",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        -336,
+        768
+      ],
+      "id": "d6066812-3dee-4ff7-a835-2890f00552c1",
+      "webhookId": "send-summary-webhook",
+      "credentials": {
+        "telegramApi": {
+          "id": "pF9X039NY3PMSKqx",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Summarize the main topics discussed in this transcript in 3-4 sentences, in English. Mention only general topics and themes — do NOT include specific prices, numbers, model names, or people's names unless you are highly confident they are exactly as stated in the transcript. If uncertain about a specific detail, describe it generally instead (e.g., \"a new phone was discussed\" instead of guessing the model name).\n\nTranscript: {{ $json.transcript }}",
+        "batching": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [
+        -704,
+        768
+      ],
+      "id": "5b7727e9-ed3a-40bf-b947-0b2381dc50f0",
+      "name": "Basic LLM Chain"
+    },
+    {
+      "parameters": {
+        "model": "minimax/minimax-m2.5",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenRouter",
+      "typeVersion": 1,
+      "position": [
+        -416,
+        1024
+      ],
+      "id": "6fc3cfcc-4e6d-4e09-828d-872440e110a6",
+      "name": "OpenRouter Chat Model",
+      "credentials": {
+        "openRouterApi": {
+          "id": "DFN7o2JF14mIwrA3",
+          "name": "OpenRouter account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Fetch Transcript": {
+      "main": [
+        [
+          {
+            "node": "Process Transcript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Process Transcript": {
+      "main": [
+        [
+          {
+            "node": "Check Status1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Telegram Trigger1": {
+      "main": [
+        [
+          {
+            "node": "Extract Video ID1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Video ID1": {
+      "main": [
+        [
+          {
+            "node": "Fetch Transcript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Status1": {
+      "main": [
+        [
+          {
+            "node": "Basic LLM Chain",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Error1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenRouter Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Basic LLM Chain",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Summary1": {
+      "main": [
+        []
+      ]
+    },
+    "Basic LLM Chain": {
+      "main": [
+        [
+          {
+            "node": "Send Summary1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "d33413a1-461f-4fbc-93c2-48c37a640db8",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "ba1c3100ece63a2377e69e0a7d9462b6d5209efe730ef12694b7b14b2ebacb46"
+  },
+  "id": "NXqVlFLriimhTZ1L",
+  "tags": []
+}
